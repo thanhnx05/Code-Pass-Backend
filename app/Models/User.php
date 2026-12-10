@@ -29,6 +29,7 @@ class User extends Authenticatable
         'password',
         'student_id',
         'avatar',
+        'bio',
         'is_active',
         'locked_at',
     ];

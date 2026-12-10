@@ -87,6 +87,10 @@ class UploadController extends Controller
         }
 
         $storedPath = $file->store($folder, 'public');
+        if ($storedPath === false) {
+            throw new RuntimeException('Không thể lưu tệp tin vào bộ nhớ lưu trữ.');
+        }
+
         $fullUrl = url('/storage/' . ltrim($storedPath, '/'));
 
         return [

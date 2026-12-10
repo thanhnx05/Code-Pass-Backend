@@ -29,6 +29,8 @@ class AuthController extends Controller
 {
     private const OTP_EXPIRE_MINUTES = 10;
     private const OTP_COOLDOWN_SECONDS = 60;
+    private const OTP_MAX_ATTEMPTS = 5;
+    private const OTP_LOCK_MINUTES = 15;
     /**
      * Đăng ký tài khoản mới (Mặc định vai trò Sinh viên).
      * Yêu cầu: name, email, password, confirmpassword
@@ -106,14 +108,11 @@ class AuthController extends Controller
     public function updateProfile(UpdateProfileRequest $request): JsonResponse
     {
         $user = $request->user();
-        $data = $request->only(['name']);
+        $validated = $request->validated();
+        $data = array_intersect_key($validated, array_flip(['name', 'avatar', 'bio']));
 
-        if ($request->exists('avatar')) {
-            $data['avatar'] = $request->input('avatar');
-        }
-
-        if ($user->isStudent() && $request->has('student_id')) {
-            $data['student_id'] = $request->input('student_id');
+        if ($user->isStudent() && array_key_exists('student_id', $validated)) {
+            $data['student_id'] = $validated['student_id'];
         }
 
         $user->update($data);
@@ -206,6 +205,8 @@ class AuthController extends Controller
             [
                 'token' => Hash::make($otp),
                 'created_at' => now(),
+                'otp_attempts' => 0,
+                'locked_until' => null,
             ]
         );
 
@@ -241,9 +242,7 @@ class AuthController extends Controller
         $validated = $request->validated();
 
         if (!$this->isValidOtpRecord($validated['email'], $validated['otp'])) {
-            return response()->json([
-                'message' => 'Mã OTP không chính xác hoặc đã hết hạn.',
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->otpFailureResponse($validated['email']);
         }
 
         return response()->json([
@@ -259,9 +258,7 @@ class AuthController extends Controller
         $validated = $request->validated();
 
         if (!$this->isValidOtpRecord($validated['email'], $validated['otp'])) {
-            return response()->json([
-                'message' => 'Mã OTP không chính xác hoặc đã hết hạn.',
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->otpFailureResponse($validated['email']);
         }
 
         $user = User::where('email', $validated['email'])->first();
@@ -295,10 +292,53 @@ class AuthController extends Controller
             return false;
         }
 
+        if ($this->isOtpLocked($email)) {
+            return false;
+        }
+
         if (Carbon::parse($record->created_at)->addMinutes(self::OTP_EXPIRE_MINUTES)->isPast()) {
             return false;
         }
 
-        return Hash::check($otp, $record->token);
+        if (Hash::check($otp, $record->token)) {
+            DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->update(['otp_attempts' => 0]);
+
+            return true;
+        }
+
+        DB::table('password_reset_tokens')->where('email', $email)->increment('otp_attempts');
+        DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->where('otp_attempts', '>=', self::OTP_MAX_ATTEMPTS)
+            ->where(function ($query): void {
+                $query->whereNull('locked_until')->orWhere('locked_until', '<=', now());
+            })
+            ->update(['locked_until' => now()->addMinutes(self::OTP_LOCK_MINUTES)]);
+
+        return false;
+    }
+
+    private function isOtpLocked(string $email): bool
+    {
+        $lockedUntil = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->value('locked_until');
+
+        return $lockedUntil !== null && Carbon::parse($lockedUntil)->isFuture();
+    }
+
+    private function otpFailureResponse(string $email): JsonResponse
+    {
+        if ($this->isOtpLocked($email)) {
+            return response()->json([
+                'message' => 'Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng thử lại sau 15 phút.',
+            ], Response::HTTP_TOO_MANY_REQUESTS);
+        }
+
+        return response()->json([
+            'message' => 'Mã OTP không chính xác hoặc đã hết hạn.',
+        ], Response::HTTP_UNPROCESSABLE_ENTITY);
     }
 }

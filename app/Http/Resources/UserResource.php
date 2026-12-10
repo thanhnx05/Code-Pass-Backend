@@ -23,6 +23,7 @@ class UserResource extends JsonResource
             'email' => $this->when(array_key_exists('email', $attrs), $this->email),
             'student_id' => $this->when(array_key_exists('student_id', $attrs), $this->student_id),
             'avatar' => $this->when(array_key_exists('avatar', $attrs), $this->avatar),
+            'bio' => $this->when(array_key_exists('bio', $attrs), $this->bio),
             'is_active' => $this->when(array_key_exists('is_active', $attrs), (bool) ($this->is_active ?? true)),
             'locked_at' => $this->when(array_key_exists('locked_at', $attrs), $this->locked_at?->toISOString()),
             'role' => $this->whenLoaded('role', function () {

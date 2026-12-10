@@ -157,4 +157,54 @@ class PasswordResetTest extends TestCase
         ])->assertStatus(422)
             ->assertJsonPath('message', 'Mã OTP không chính xác hoặc đã hết hạn.');
     }
+
+    public function test_repeated_invalid_otp_attempts_temporarily_lock_reset_flow(): void
+    {
+        Mail::fake();
+
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => $this->student->email,
+        ])->assertOk();
+        $validOtp = null;
+        Mail::assertSent(ResetPasswordOtpMail::class, function (ResetPasswordOtpMail $mail) use (&$validOtp): bool {
+            $validOtp = $mail->otp;
+
+            return $mail->hasTo($this->student->email);
+        });
+        $invalidOtp = $validOtp === '000000' ? '000001' : '000000';
+
+        for ($attempt = 1; $attempt < 5; $attempt++) {
+            $this->postJson('/api/auth/verify-otp', [
+                'email' => $this->student->email,
+                'otp' => $invalidOtp,
+            ])->assertUnprocessable();
+        }
+
+        $this->postJson('/api/auth/verify-otp', [
+            'email' => $this->student->email,
+            'otp' => $invalidOtp,
+        ])->assertStatus(429)
+            ->assertJsonPath('success', false);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->student->id,
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/api/auth/verify-otp', [
+            'email' => $this->student->email,
+            'otp' => $validOtp,
+        ])->assertStatus(429);
+
+        $this->travel(61)->seconds();
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => $this->student->email,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('password_reset_tokens', [
+            'email' => $this->student->email,
+            'otp_attempts' => 0,
+            'locked_until' => null,
+        ]);
+    }
 }

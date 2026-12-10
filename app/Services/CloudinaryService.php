@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -32,19 +33,31 @@ class CloudinaryService
         $signature = $this->generateSignature($paramsToSign, $apiSecret);
 
         $endpoint = "https://api.cloudinary.com/v1_1/{$cloudName}/auto/upload";
+        $fileContents = $file->get();
+        if (!is_string($fileContents)) {
+            throw new RuntimeException('Không thể đọc nội dung tệp tin cần tải lên.');
+        }
 
-        $response = Http::timeout(30)
-            ->attach(
-                'file',
-                (string) file_get_contents($file->getRealPath()),
-                $file->getClientOriginalName()
-            )
-            ->post($endpoint, [
-                'api_key' => $apiKey,
-                'timestamp' => $timestamp,
-                'folder' => $targetFolder,
-                'signature' => $signature,
+        try {
+            $response = Http::timeout(30)
+                ->attach(
+                    'file',
+                    $fileContents,
+                    $file->getClientOriginalName()
+                )
+                ->post($endpoint, [
+                    'api_key' => $apiKey,
+                    'timestamp' => $timestamp,
+                    'folder' => $targetFolder,
+                    'signature' => $signature,
+                ]);
+        } catch (ConnectionException $e) {
+            Log::error('Cloudinary upload connection failed', [
+                'error' => $e->getMessage(),
             ]);
+
+            throw new RuntimeException('Không thể kết nối đến Cloudinary để tải tệp lên.', 0, $e);
+        }
 
         if (!$response->successful()) {
             Log::error('Cloudinary upload failed', [

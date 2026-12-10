@@ -1,0 +1,326 @@
+{
+  "info": {
+    "name": "CodePass - API Mới (Giai đoạn 2 & 3) + Bản Chuẩn",
+    "description": "Bộ sưu tập đầy đủ 11 API mới (Quên mật khẩu OTP 3 bước, Quản lý SV/Mã mời lớp học, Thùng rác & Khôi phục) + các API Admin Judge0 và các API đã chuẩn hóa URL/Body JSON. Dùng chung Environment 'CodePass' ({{baseURL}}, {{accessToken}}).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. Quên mật khẩu qua Email OTP (3 bước)",
+      "item": [
+        {
+          "name": "1.1 Forgot Password - Gửi mã OTP 6 số",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lethu1011xx@gmail.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseURL}}/auth/forgot-password",
+              "host": ["{{baseURL}}"],
+              "path": ["auth", "forgot-password"]
+            }
+          }
+        },
+        {
+          "name": "1.2 Verify OTP - Xác thực mã OTP",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lethu1011xx@gmail.com\",\n  \"otp\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{baseURL}}/auth/verify-otp",
+              "host": ["{{baseURL}}"],
+              "path": ["auth", "verify-otp"]
+            }
+          }
+        },
+        {
+          "name": "1.3 Reset Password - Đặt lại mật khẩu mới",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lethu1011xx@gmail.com\",\n  \"otp\": \"123456\",\n  \"password\": \"newpass123\",\n  \"confirmpassword\": \"newpass123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseURL}}/auth/reset-password",
+              "host": ["{{baseURL}}"],
+              "path": ["auth", "reset-password"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Quản lý Sinh viên & Mã mời lớp học (Lecturer / Admin)",
+      "item": [
+        {
+          "name": "2.1 Danh sách sinh viên trong lớp (Phân trang + Search)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/1/students?per_page=10&page=1&q=",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "1", "students"],
+              "query": [
+                { "key": "per_page", "value": "10" },
+                { "key": "page", "value": "1" },
+                { "key": "q", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.2 Gỡ sinh viên ra khỏi lớp",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/1/students/16",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "1", "students", "16"]
+            }
+          }
+        },
+        {
+          "name": "2.3 Danh sách mã mời của lớp (Phân trang + Filter)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/1/invitations?is_active=true&per_page=10&page=1",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "1", "invitations"],
+              "query": [
+                { "key": "is_active", "value": "true" },
+                { "key": "per_page", "value": "10" },
+                { "key": "page", "value": "1" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.4 Vô hiệu hóa mã mời",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/1/invitations/1/deactivate",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "1", "invitations", "1", "deactivate"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Thùng rác & Khôi phục Soft Delete (Lecturer / Admin)",
+      "item": [
+        {
+          "name": "3.1 Danh sách khóa học trong thùng rác",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/trashed?per_page=10&page=1",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "trashed"],
+              "query": [
+                { "key": "per_page", "value": "10" },
+                { "key": "page", "value": "1" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.2 Khôi phục khóa học từ thùng rác",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/11/restore",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "11", "restore"]
+            }
+          }
+        },
+        {
+          "name": "3.3 Danh sách bài tập trong thùng rác",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/assignments/trashed?per_page=10&page=1",
+              "host": ["{{baseURL}}"],
+              "path": ["assignments", "trashed"],
+              "query": [
+                { "key": "per_page", "value": "10" },
+                { "key": "page", "value": "1" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.4 Khôi phục bài tập từ thùng rác",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/assignments/11/restore",
+              "host": ["{{baseURL}}"],
+              "path": ["assignments", "11", "restore"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Admin Judge0 & Các API chuẩn hóa bổ sung",
+      "item": [
+        {
+          "name": "4.1 Admin - Giám sát Judge0 Sandbox",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/admin/judge0/monitor",
+              "host": ["{{baseURL}}"],
+              "path": ["admin", "judge0", "monitor"]
+            }
+          }
+        },
+        {
+          "name": "4.2 Admin - Xem cấu hình Judge0",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/admin/judge0/config",
+              "host": ["{{baseURL}}"],
+              "path": ["admin", "judge0", "config"]
+            }
+          }
+        },
+        {
+          "name": "4.3 Admin - Cập nhật cấu hình Judge0",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"default_cpu_time_limit\": 2000,\n  \"default_memory_limit\": 128000,\n  \"max_submission_batch_size\": 20,\n  \"polling_max_attempts\": 20,\n  \"polling_interval_ms\": 300,\n  \"enable_per_process_limits\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseURL}}/admin/judge0/config",
+              "host": ["{{baseURL}}"],
+              "path": ["admin", "judge0", "config"]
+            }
+          }
+        },
+        {
+          "name": "4.4 Submissions - Danh sách bài nộp (URL chuẩn + Filter)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/submissions?assignment_id=1&per_page=10&page=1",
+              "host": ["{{baseURL}}"],
+              "path": ["submissions"],
+              "query": [
+                { "key": "assignment_id", "value": "1" },
+                { "key": "per_page", "value": "10" },
+                { "key": "page", "value": "1" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.5 Leaderboard - Bảng xếp hạng lớp học (URL chuẩn)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/courses/1/leaderboard?max_rank=10",
+              "host": ["{{baseURL}}"],
+              "path": ["courses", "1", "leaderboard"],
+              "query": [
+                { "key": "max_rank", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.6 Admin - Mở khóa tài khoản user (URL chuẩn)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/admin/users/18/unlock",
+              "host": ["{{baseURL}}"],
+              "path": ["admin", "users", "18", "unlock"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

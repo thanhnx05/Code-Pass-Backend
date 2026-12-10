@@ -1,0 +1,284 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Assignment;
+use App\Models\Course;
+use App\Models\CourseInvitation;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class CourseManagementExtensionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+    private User $lecturerA;
+    private User $lecturerB;
+    private User $student1;
+    private User $student2;
+    private Course $courseA;
+    private Course $courseB;
+    private Assignment $assignmentA;
+    private Assignment $assignmentB;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $adminRole = Role::create(['name' => 'admin', 'display_name' => 'Quản trị viên', 'description' => 'Admin']);
+        $lecturerRole = Role::create(['name' => 'lecturer', 'display_name' => 'Giảng viên', 'description' => 'Lecturer']);
+        $studentRole = Role::create(['name' => 'student', 'display_name' => 'Sinh viên', 'description' => 'Student']);
+
+        $this->admin = User::create([
+            'role_id' => $adminRole->id,
+            'name' => 'Admin Ext',
+            'email' => 'admin.ext@codepass.vn',
+            'password' => Hash::make('123456'),
+        ]);
+
+        $this->lecturerA = User::create([
+            'role_id' => $lecturerRole->id,
+            'name' => 'Giảng viên A',
+            'email' => 'leca.ext@codepass.vn',
+            'password' => Hash::make('123456'),
+        ]);
+
+        $this->lecturerB = User::create([
+            'role_id' => $lecturerRole->id,
+            'name' => 'Giảng viên B',
+            'email' => 'lecb.ext@codepass.vn',
+            'password' => Hash::make('123456'),
+        ]);
+
+        $this->student1 = User::create([
+            'role_id' => $studentRole->id,
+            'name' => 'Nguyễn Văn Minh',
+            'email' => 'minh.ext@codepass.vn',
+            'student_id' => 'SV88001',
+            'password' => Hash::make('123456'),
+        ]);
+
+        $this->student2 = User::create([
+            'role_id' => $studentRole->id,
+            'name' => 'Trần Thị Hoa',
+            'email' => 'hoa.ext@codepass.vn',
+            'student_id' => 'SV88002',
+            'password' => Hash::make('123456'),
+        ]);
+
+        $this->courseA = Course::create([
+            'user_id' => $this->lecturerA->id,
+            'name' => 'Lập trình Web Nâng cao',
+            'code' => 'WEB301',
+            'semester' => '2026-1',
+            'status' => 'active',
+        ]);
+
+        $this->courseB = Course::create([
+            'user_id' => $this->lecturerB->id,
+            'name' => 'Cơ sở dữ liệu phân tán',
+            'code' => 'DB401',
+            'semester' => '2026-1',
+            'status' => 'active',
+        ]);
+
+        $this->courseA->students()->attach($this->student1->id, ['enrolled_at' => now()->subDay()]);
+
+        $this->assignmentA = Assignment::create([
+            'course_id' => $this->courseA->id,
+            'title' => 'Bài tập Web 1',
+            'description' => 'Mô tả 1',
+            'language_id' => 71,
+            'language_name' => 'Python (3.8.1)',
+            'start_time' => now()->subDay(),
+            'end_time' => now()->addDays(7),
+            'status' => 'published',
+        ]);
+
+        $this->assignmentB = Assignment::create([
+            'course_id' => $this->courseB->id,
+            'title' => 'Bài tập DB 1',
+            'description' => 'Mô tả 2',
+            'language_id' => 71,
+            'language_name' => 'Python (3.8.1)',
+            'start_time' => now()->subDay(),
+            'end_time' => now()->addDays(7),
+            'status' => 'published',
+        ]);
+    }
+
+    public function test_cors_headers_allow_local_frontend_origin(): void
+    {
+        $res = $this->withHeaders([
+            'Origin' => 'http://localhost:5173',
+            'Access-Control-Request-Method' => 'GET',
+        ])->options('/api/courses');
+
+        $res->assertStatus(204)
+            ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:5173');
+    }
+
+    public function test_lecturer_can_list_search_and_remove_students_in_course(): void
+    {
+        // GV A xem danh sách SV trong lớp A (có phân trang & tìm kiếm ?q=)
+        $res = $this->actingAs($this->lecturerA, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/students?q=SV88001&per_page=10");
+
+        $res->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->student1->id)
+            ->assertJsonPath('meta.total', 1);
+        $this->assertStringEndsWith('Z', (string) $res->json('data.0.enrolled_at'));
+
+        // GV B và SV chưa vào lớp bị chặn 403
+        $this->actingAs($this->lecturerB, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/students")
+            ->assertStatus(403);
+
+        $this->actingAs($this->student2, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/students")
+            ->assertStatus(403);
+
+        // SV không được tự gọi API gỡ sinh viên -> 403
+        $this->actingAs($this->student1, 'sanctum')
+            ->deleteJson("/api/courses/{$this->courseA->id}/students/{$this->student1->id}")
+            ->assertStatus(403);
+
+        // GV B không được gỡ SV của lớp A -> 403
+        $this->actingAs($this->lecturerB, 'sanctum')
+            ->deleteJson("/api/courses/{$this->courseA->id}/students/{$this->student1->id}")
+            ->assertStatus(403);
+
+        // GV A gỡ SV1 khỏi lớp A -> 200
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->deleteJson("/api/courses/{$this->courseA->id}/students/{$this->student1->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('message', 'Đã xóa sinh viên khỏi khóa học thành công.');
+
+        // Gỡ lại lần nữa -> 404
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->deleteJson("/api/courses/{$this->courseA->id}/students/{$this->student1->id}")
+            ->assertStatus(404);
+    }
+
+    public function test_lecturer_can_list_filter_and_deactivate_course_invitations(): void
+    {
+        $invActive = CourseInvitation::create([
+            'course_id' => $this->courseA->id,
+            'code' => 'ACTV1234',
+            'max_uses' => 50,
+            'is_active' => true,
+        ]);
+
+        CourseInvitation::create([
+            'course_id' => $this->courseA->id,
+            'code' => 'DEAD5678',
+            'max_uses' => 50,
+            'is_active' => false,
+        ]);
+
+        $invOtherCourse = CourseInvitation::create([
+            'course_id' => $this->courseB->id,
+            'code' => 'OTHR9999',
+            'max_uses' => 50,
+            'is_active' => true,
+        ]);
+
+        // GV A lọc mã đang hoạt động
+        $res = $this->actingAs($this->lecturerA, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/invitations?is_active=true&q=ACTV");
+
+        $res->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.code', 'ACTV1234')
+            ->assertJsonPath('meta.total', 1);
+
+        // SV và GV B bị chặn 403
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/invitations")
+            ->assertStatus(403);
+
+        $this->actingAs($this->lecturerB, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/invitations")
+            ->assertStatus(403);
+
+        // Vô hiệu hóa mã không thuộc khóa A -> 404
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->patchJson("/api/courses/{$this->courseA->id}/invitations/{$invOtherCourse->id}/deactivate")
+            ->assertStatus(404);
+
+        // GV A vô hiệu hóa mã thuộc khóa A -> 200
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->patchJson("/api/courses/{$this->courseA->id}/invitations/{$invActive->id}/deactivate")
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_active', false)
+            ->assertJsonPath('data.is_valid', false);
+    }
+
+    public function test_trashed_and_restore_for_courses_and_assignments(): void
+    {
+        $this->courseA->delete();
+        $this->courseB->delete();
+        $this->assignmentA->delete();
+        $this->assignmentB->delete();
+
+        // Student bị chặn 403 trên thùng rác
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson('/api/courses/trashed')
+            ->assertStatus(403);
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson('/api/assignments/trashed')
+            ->assertStatus(403);
+
+        // GV A chỉ thấy khóa học đã xóa của mình
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->getJson('/api/courses/trashed?q=WEB301')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->courseA->id)
+            ->assertJsonPath('meta.total', 1);
+
+        // GV A không được khôi phục khóa của GV B -> 403
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson("/api/courses/{$this->courseB->id}/restore")
+            ->assertStatus(403);
+
+        // GV A khôi phục khóa A -> 200
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson("/api/courses/{$this->courseA->id}/restore")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->courseA->id);
+
+        $this->assertDatabaseHas('courses', ['id' => $this->courseA->id, 'deleted_at' => null]);
+
+        // GV A chỉ thấy bài tập đã xóa của mình
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->getJson('/api/assignments/trashed?q=Web')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->assignmentA->id);
+
+        // GV A không được khôi phục bài của GV B -> 403
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson("/api/assignments/{$this->assignmentB->id}/restore")
+            ->assertStatus(403);
+
+        // GV A khôi phục bài tập A -> 200
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson("/api/assignments/{$this->assignmentA->id}/restore")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->assignmentA->id);
+
+        // Admin thấy khóa B còn lại trong thùng rác
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/courses/trashed')
+            ->assertStatus(200)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $this->courseB->id);
+    }
+}

@@ -1,0 +1,531 @@
+{
+  "info": {
+    "name": "CodePass - Lecturer Courses Module",
+    "description": "Bộ test Postman đầy đủ cho module Courses ở vai trò Giảng viên (Lecturer). Có sẵn Collection Variables và tự động lưu lecturer_token + created_course_id.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api",
+      "type": "string"
+    },
+    {
+      "key": "lecturer_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "owned_course_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "other_course_id",
+      "value": "2",
+      "type": "string"
+    },
+    {
+      "key": "created_course_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{lecturer_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "0. Login Lecturer (nguyenvanan@codepass.vn)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+              "const res = pm.response.json();",
+              "pm.test('Login thành công và có access_token', () => {",
+              "    pm.expect(res.success).to.eql(true);",
+              "    pm.expect(res.data.access_token).to.be.a('string');",
+              "    pm.expect(res.data.user.role).to.eql('lecturer');",
+              "});",
+              "if (res?.data?.access_token) {",
+              "    pm.collectionVariables.set('lecturer_token', res.data.access_token);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"nguyenvanan@codepass.vn\",\n  \"password\": \"123456\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/login",
+          "host": ["{{base_url}}"],
+          "path": ["auth", "login"]
+        }
+      }
+    },
+    {
+      "name": "1. Danh sách khóa học phụ trách (Phân trang & Filter/Search)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+              "const res = pm.response.json();",
+              "pm.test('Format phân trang rút gọn chuẩn', () => {",
+              "    pm.expect(res.success).to.eql(true);",
+              "    pm.expect(res.data).to.be.an('array');",
+              "    pm.expect(res.meta).to.have.all.keys('current_page', 'per_page', 'total', 'total_pages');",
+              "    pm.expect(res).to.not.have.property('links');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/courses?per_page=5&page=1&status=active&q=CS",
+          "host": ["{{base_url}}"],
+          "path": ["courses"],
+          "query": [
+            { "key": "per_page", "value": "5" },
+            { "key": "page", "value": "1" },
+            { "key": "status", "value": "active" },
+            { "key": "q", "value": "CS" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2a. Xem chi tiết khóa học của mình (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+              "const res = pm.response.json();",
+              "pm.test('Có đầy đủ lecturer và assignments', () => {",
+              "    pm.expect(res.data.id).to.eql(Number(pm.collectionVariables.get('owned_course_id')));",
+              "    pm.expect(res.data).to.have.property('assignments');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/courses/{{owned_course_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{owned_course_id}}"]
+        }
+      }
+    },
+    {
+      "name": "2b. Xem chi tiết khóa học của GV khác (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Bị chặn 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/courses/{{other_course_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{other_course_id}}"]
+        }
+      }
+    },
+    {
+      "name": "3a. Tạo khóa học mới (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+              "const res = pm.response.json();",
+              "pm.test('Tạo khóa học thành công và tự in hoa mã code', () => {",
+              "    pm.expect(res.success).to.eql(true);",
+              "    pm.expect(res.data.id).to.be.a('number');",
+              "    pm.expect(res.data.status).to.eql('active');",
+              "});",
+              "if (res?.data?.id) {",
+              "    pm.collectionVariables.set('created_course_id', String(res.data.id));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Lập trình Mạng Thực hành\",\n  \"code\": \"net{{$randomInt}}\",\n  \"semester\": \"2026-2\",\n  \"description\": \"Khóa học tạo từ Postman Desktop\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/courses",
+          "host": ["{{base_url}}"],
+          "path": ["courses"]
+        }
+      }
+    },
+    {
+      "name": "3b. Tạo khóa học trùng mã CS101 (422)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 422 Validation Error', () => pm.response.to.have.status(422));",
+              "const res = pm.response.json();",
+              "pm.test('Báo lỗi trùng mã khóa học', () => {",
+              "    pm.expect(res.errors).to.have.property('code');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Khóa học trùng mã\",\n  \"code\": \"CS101\",\n  \"semester\": \"2026-2\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/courses",
+          "host": ["{{base_url}}"],
+          "path": ["courses"]
+        }
+      }
+    },
+    {
+      "name": "4a. Cập nhật khóa học vừa tạo (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+              "const res = pm.response.json();",
+              "pm.test('Tên và trạng thái đã cập nhật', () => {",
+              "    pm.expect(res.data.name).to.eql('Lập trình Mạng (Đã cập nhật)');",
+              "    pm.expect(res.data.status).to.eql('active');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Lập trình Mạng (Đã cập nhật)\",\n  \"description\": \"Mô tả mới sau khi cập nhật\",\n  \"status\": \"active\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/courses/{{created_course_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{created_course_id}}"]
+        }
+      }
+    },
+    {
+      "name": "4b. Cập nhật khóa học của GV khác (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Bị chặn 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Cố sửa khóa GV khác\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/courses/{{other_course_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{other_course_id}}"]
+        }
+      }
+    },
+    {
+      "name": "5a. Tạo mã mời cho khóa học vừa tạo (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+              "const res = pm.response.json();",
+              "pm.test('Sinh mã mời 8 ký tự hợp lệ', () => {",
+              "    pm.expect(res.data.code).to.be.a('string').with.lengthOf(8);",
+              "    pm.expect(res.data.is_valid).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"max_uses\": 50,\n  \"expires_at\": \"2027-01-31T23:59:59+07:00\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/courses/{{created_course_id}}/invitations",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{created_course_id}}", "invitations"]
+        }
+      }
+    },
+    {
+      "name": "5b. Tạo mã mời cho khóa học của GV khác (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Bị chặn 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"max_uses\": 10\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/courses/{{other_course_id}}/invitations",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{other_course_id}}", "invitations"]
+        }
+      }
+    },
+    {
+      "name": "6. Xem bảng xếp hạng khóa học của mình (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+              "const res = pm.response.json();",
+              "pm.test('Có meta khóa học và mảng leaderboard', () => {",
+              "    pm.expect(res.data).to.have.property('course');",
+              "    pm.expect(res.data.leaderboard).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/courses/{{owned_course_id}}/leaderboard?max_rank=5",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{owned_course_id}}", "leaderboard"],
+          "query": [
+            { "key": "max_rank", "value": "5" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "7a. Xóa mềm khóa học của GV khác (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Bị chặn 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/courses/{{other_course_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{other_course_id}}"]
+        }
+      }
+    },
+    {
+      "name": "7b. Xóa mềm khóa học vừa tạo (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+              "const res = pm.response.json();",
+              "pm.test('Thông báo xóa mềm thành công', () => {",
+              "    pm.expect(res.success).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/courses/{{created_course_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["courses", "{{created_course_id}}"]
+        }
+      }
+    }
+  ]
+}

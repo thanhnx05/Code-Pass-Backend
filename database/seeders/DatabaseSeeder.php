@@ -14,10 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleSeeder::class,
             UserSeeder::class,
+            SampleDataSeeder::class,
         ]);
-
-        if (class_exists(SampleDataSeeder::class)) {
-            $this->call(SampleDataSeeder::class);
-        }
     }
 }

@@ -8,6 +8,7 @@ use App\Http\Requests\Assignment\StoreAssignmentRequest;
 use App\Http\Requests\Assignment\UpdateAssignmentRequest;
 use App\Http\Resources\AssignmentResource;
 use App\Models\Assignment;
+use App\Services\LeaderboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -116,6 +117,26 @@ class AssignmentController extends Controller
 
         return response()->json([
             'message' => 'Đã chuyển bài tập vào thùng rác (xóa mềm).',
+        ]);
+    }
+
+    /**
+     * Bảng xếp hạng (Leaderboard) theo bài tập (hỗ trợ tìm kiếm/lọc thứ hạng qua ?q=, ?rank=, ?max_rank=, ?min_score=, ?limit=).
+     */
+    public function leaderboard(Request $request, Assignment $assignment, LeaderboardService $leaderboardService): JsonResponse
+    {
+        $this->authorize('viewLeaderboard', $assignment);
+
+        $filters = $request->only(['q', 'rank', 'max_rank', 'min_score', 'limit']);
+        $leaderboard = $leaderboardService->forAssignment($assignment, $filters);
+
+        return response()->json([
+            'assignment' => [
+                'id' => $assignment->id,
+                'title' => $assignment->title,
+                'max_score' => $assignment->max_score,
+            ],
+            'leaderboard' => $leaderboard,
         ]);
     }
 

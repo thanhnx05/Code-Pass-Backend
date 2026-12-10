@@ -16,6 +16,7 @@ use App\Http\Resources\UserResource;
 use App\Models\Course;
 use App\Models\CourseInvitation;
 use App\Models\User;
+use App\Services\LeaderboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -188,6 +189,22 @@ class CourseController extends Controller
             'message' => 'Tạo mã mời tham gia lớp học thành công.',
             'data' => new CourseInvitationResource($invitation),
         ], Response::HTTP_CREATED);
+    }
+
+    /**
+     * Bảng xếp hạng tổng hợp theo lớp học (hỗ trợ tìm kiếm/lọc thứ hạng qua ?q=, ?rank=, ?max_rank=, ?min_score=, ?limit=).
+     */
+    public function leaderboard(Request $request, Course $course, LeaderboardService $leaderboardService): JsonResponse
+    {
+        $this->authorize('viewLeaderboard', $course);
+
+        $filters = $request->only(['q', 'rank', 'max_rank', 'min_score', 'limit']);
+        $report = $leaderboardService->forCourse($course, $filters);
+
+        return response()->json([
+            'course' => $report['meta'],
+            'leaderboard' => $report['leaderboard'],
+        ]);
     }
 
     /**

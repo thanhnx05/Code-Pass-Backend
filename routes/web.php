@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\SwaggerUiController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -10,3 +11,5 @@ Route::get('/', function () {
         'timestamp' => now()->toISOString(),
     ]);
 });
+
+Route::get('/swagger', [SwaggerUiController::class, 'index'])->name('swagger.ui');

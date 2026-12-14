@@ -15,7 +15,7 @@ Sau khi khởi động server (qua Docker Compose hoặc PHP local), mở trình
 
 ## 2. Yêu cầu môi trường
 
-- **Nếu chạy bằng Docker Compose (Khuyên dùng cho cả nhóm):** chỉ cần cài **Docker Desktop** (để chạy cả `codepass-backend` ở cổng `8000` và **Judge0 Sandbox** ở cổng `2358` trong thư mục `../judge0-server`).
+- **Nếu chạy bằng Docker Compose (Khuyên dùng cho cả nhóm):** chỉ cần cài **Docker Desktop** — một lệnh `docker compose up -d --build` trong `CodePass-backend` sẽ khởi chạy trọn bộ cả **Backend (`8000`)** lẫn **Judge0 Sandbox (`2358`)**.
 - **Nếu chạy PHP trực tiếp trên máy:** **PHP** >= 8.2 (bật `pdo_mysql`, `openssl`) + **Composer**.
 - **Database:** Dùng chung **TiDB Cloud Starter** (MySQL 8 + TLS) hoặc MySQL 8.0 local (service `MySQL80` trên Windows).
 
@@ -54,7 +54,7 @@ MYSQL_ATTR_SSL_CA=certs/isrgrootx1.pem
 # Dùng sync khi cả nhóm dev nối chung 1 DB online (tránh tranh job Judge0 giữa các máy)
 QUEUE_CONNECTION=sync
 
-# Judge0 Sandbox (Docker Compose tự override thành http://host.docker.internal:2358 trong container)
+# Judge0 Sandbox (Docker Compose tự override thành http://judge0-server:2358 trong mạng nội bộ Docker)
 JUDGE0_API_URL=http://localhost:2358
 JUDGE0_API_KEY=
 
@@ -106,36 +106,27 @@ MAIL_FROM_NAME="CodePass"
 
 ## 5. Khởi động hệ thống
 
-### Bước 1: Bật Judge0 Docker (nếu cần test chấm bài tự động)
-Mở **Docker Desktop**, sau đó chạy tại thư mục `judge0-server`:
+### Cách 1: Chạy trọn bộ Backend + Judge0 bằng Docker Compose (Khuyên dùng)
+Mở **Docker Desktop**, tại thư mục `CodePass-backend` chạy duy nhất lệnh sau để khởi chạy cả **CodePass Backend (`http://127.0.0.1:8000`)** và **Judge0 Sandbox (`http://127.0.0.1:2358`)** cùng lúc:
 ```powershell
-cd "E:\Documents\CodePass Laravel\judge0-server"
-docker compose up -d
-```
-Kiểm tra Judge0 đã sẵn sàng:
-```powershell
-curl.exe -s http://localhost:2358/about
-```
-
-### Bước 2: Chạy CodePass Backend (chọn 1 trong 2 cách)
-
-#### Cách 1: Chạy bằng Docker Compose (Khuyên dùng)
-Tại thư mục `CodePass-backend`:
-```powershell
-# Build image và chạy ngầm ở cổng http://127.0.0.1:8000
+# Build & chạy ngầm toàn bộ 5 container (app, judge0-server, judge0-worker, judge0-db, judge0-redis)
 docker compose up -d --build
 
-# Kiểm tra trạng thái container (healthy) & xem log
+# Kiểm tra trạng thái các container & Judge0
 docker compose ps
-docker compose logs -f app
+curl.exe -s http://localhost:2358/about
 
-# Dừng container
+# Xem log backend hoặc dừng toàn bộ stack
+docker compose logs -f app
 docker compose down
 ```
 *(Nếu chuyển `QUEUE_CONNECTION=database` và muốn bật thêm worker xử lý hàng đợi trong Docker, chạy: `docker compose --profile queue up -d`.)*
 
-#### Cách 2: Chạy trực tiếp bằng PHP trên máy (không dùng container app)
+### Cách 2: Chạy PHP trực tiếp trên máy + chỉ bật Judge0 qua Docker
 ```powershell
+# Bật riêng Judge0 (nếu chưa bật toàn bộ stack ở Cách 1):
+docker compose up -d judge0-server judge0-worker judge0-db judge0-redis
+
 # Terminal 1: HTTP API Server (http://127.0.0.1:8000)
 php artisan serve
 

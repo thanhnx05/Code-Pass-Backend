@@ -1,3 +1,10 @@
+x-logging:
+  &default-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 100M
+
 services:
   app:
     build:
@@ -10,9 +17,9 @@ services:
     env_file:
       - .env
     environment:
-      JUDGE0_API_URL: ${DOCKER_JUDGE0_API_URL:-http://host.docker.internal:2358}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      JUDGE0_API_URL: ${DOCKER_JUDGE0_API_URL:-http://judge0-server:2358}
+    depends_on:
+      - judge0-server
     volumes:
       - ./storage/app/public:/var/www/html/storage/app/public
       - ./storage/logs:/var/www/html/storage/logs
@@ -22,6 +29,56 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    <<: *default-logging
+
+  judge0-server:
+    image: judge0/judge0:latest
+    container_name: codepass-judge0-server
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - ./docker/judge0.conf:/judge0.conf:ro
+    ports:
+      - "${JUDGE0_DOCKER_PORT:-2358}:2358"
+    depends_on:
+      - judge0-db
+      - judge0-redis
+    <<: *default-logging
+
+  judge0-worker:
+    image: judge0/judge0:latest
+    container_name: codepass-judge0-worker
+    restart: unless-stopped
+    privileged: true
+    command: ["./scripts/workers"]
+    volumes:
+      - ./docker/judge0.conf:/judge0.conf:ro
+    depends_on:
+      - judge0-db
+      - judge0-redis
+    <<: *default-logging
+
+  judge0-db:
+    image: postgres:16.2
+    container_name: codepass-judge0-db
+    restart: unless-stopped
+    env_file:
+      - ./docker/judge0.conf
+    volumes:
+      - judge0_db_data:/var/lib/postgresql/data/
+    <<: *default-logging
+
+  judge0-redis:
+    image: redis:7.2.4
+    container_name: codepass-judge0-redis
+    restart: unless-stopped
+    command:
+      - bash
+      - -c
+      - 'docker-entrypoint.sh --appendonly no --requirepass "$$REDIS_PASSWORD"'
+    env_file:
+      - ./docker/judge0.conf
+    <<: *default-logging
 
   queue:
     build:
@@ -35,9 +92,13 @@ services:
     env_file:
       - .env
     environment:
-      JUDGE0_API_URL: ${DOCKER_JUDGE0_API_URL:-http://host.docker.internal:2358}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      JUDGE0_API_URL: ${DOCKER_JUDGE0_API_URL:-http://judge0-server:2358}
+    depends_on:
+      - judge0-server
     volumes:
       - ./storage/app/public:/var/www/html/storage/app/public
       - ./storage/logs:/var/www/html/storage/logs
+    <<: *default-logging
+
+volumes:
+  judge0_db_data:

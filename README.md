@@ -10,8 +10,6 @@ Sau khi khởi động server (qua Docker Compose hoặc PHP local), mở trình
 
 - **Swagger UI (giao diện Dark Mode, chia theo Phân quyền → Module → API):** http://127.0.0.1:8000/swagger
   - Cách test nhanh trên Swagger UI: mở mục **`1. Auth`** → chạy **`POST /auth/login`** để lấy `access_token` → bấm nút **`Authorize 🔒`** góc trên bên phải thanh `Servers` → dán token (không cần chữ `Bearer`) để thử toàn bộ các API có phân quyền (`2. Common`, `3. Student`, `4. Lecturer`, `5. Admin`).
-- **Tài liệu Scramble mặc định:** http://127.0.0.1:8000/docs/api#/
-- **File đặc tả OpenAPI JSON:** http://127.0.0.1:8000/docs/api.json
 
 ---
 

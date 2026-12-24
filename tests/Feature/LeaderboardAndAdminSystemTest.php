@@ -6,6 +6,7 @@ use App\Models\Assignment;
 use App\Models\Course;
 use App\Models\Role;
 use App\Models\Submission;
+use App\Models\SystemSetting;
 use App\Models\TestCase as AssignmentTestCase;
 use App\Models\User;
 use App\Services\Judge0Service;
@@ -441,5 +442,113 @@ class LeaderboardAndAdminSystemTest extends TestCase
         $this->assertEquals('accepted', $graded->overall_status);
         $this->assertEquals(30, $graded->total_score);
         $this->assertEquals(3, $graded->passed_count);
+    }
+
+    public function test_docker_judge0_url_is_not_overridden_by_loopback_db_setting(): void
+    {
+        Cache::forget(SystemSetting::CACHE_KEY_JUDGE0);
+        config(['services.judge0.url' => 'http://judge0-server:2358']);
+
+        SystemSetting::updateJudge0Settings([
+            'judge0_api_url' => 'http://localhost:2358',
+        ]);
+
+        $this->assertSame(
+            'http://judge0-server:2358',
+            SystemSetting::getJudge0Settings()['judge0_api_url']
+        );
+
+        SystemSetting::updateJudge0Settings([
+            'judge0_api_url' => 'http://custom-judge0:2358',
+        ]);
+
+        $this->assertSame(
+            'http://custom-judge0:2358',
+            SystemSetting::getJudge0Settings()['judge0_api_url']
+        );
+    }
+
+    public function test_java_submission_applies_per_process_min_memory_limit(): void
+    {
+        Cache::forget(SystemSetting::CACHE_KEY_JUDGE0);
+        SystemSetting::updateJudge0Settings([
+            'judge0_api_url' => 'http://custom-judge0:2358',
+            'enable_per_process_limits' => true,
+            'polling_max_attempts' => 2,
+            'polling_interval_ms' => 50,
+        ]);
+
+        $capturedMemoryLimits = [];
+
+        Http::fake(function ($request) use (&$capturedMemoryLimits) {
+            $url = $request->url();
+
+            if ($request->method() === 'POST' && str_contains($url, 'http://custom-judge0:2358/submissions/batch')) {
+                $payload = $request->data()['submissions'] ?? [];
+                foreach ($payload as $item) {
+                    $capturedMemoryLimits[] = $item['memory_limit'] ?? null;
+                }
+
+                return Http::response([['token' => 'tok-java-1']], 201);
+            }
+
+            if ($request->method() === 'GET' && str_contains($url, 'http://custom-judge0:2358/submissions/batch')) {
+                return Http::response([
+                    'submissions' => [
+                        [
+                            'token' => 'tok-java-1',
+                            'stdout' => base64_encode("1 2 3 4\n"),
+                            'time' => '0.12',
+                            'memory' => 25000,
+                            'status' => ['id' => 3, 'description' => 'Accepted'],
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $javaAsg = Assignment::create([
+            'course_id' => $this->course->id,
+            'title' => 'Java Sort Test',
+            'description' => 'Sort array',
+            'language_id' => 62,
+            'language_name' => 'Java (OpenJDK 13.0.1)',
+            'max_score' => 100,
+            'time_limit' => 2000,
+            'memory_limit' => 128000,
+            'max_submissions' => 10,
+            'start_time' => now()->subDay(),
+            'end_time' => now()->addDays(7),
+            'status' => 'published',
+        ]);
+
+        AssignmentTestCase::create([
+            'assignment_id' => $javaAsg->id,
+            'input' => "4\n3 1 4 2\n",
+            'expected_output' => "1 2 3 4\n",
+            'score' => 100,
+            'is_sample' => true,
+            'order' => 1,
+        ]);
+
+        $submission = Submission::create([
+            'user_id' => $this->stu1->id,
+            'assignment_id' => $javaAsg->id,
+            'source_code' => 'public class Main { public static void main(String[] a) {} }',
+            'language_id' => 62,
+            'total_score' => 0,
+            'passed_count' => 0,
+            'total_count' => 1,
+            'overall_status' => 'pending',
+            'submitted_at' => now(),
+        ]);
+
+        $graded = app(Judge0Service::class)->gradeSubmission($submission);
+
+        $this->assertSame([4096000], $capturedMemoryLimits);
+        $this->assertSame('accepted', $graded->overall_status);
+        $this->assertSame(100, $graded->total_score);
     }
 }

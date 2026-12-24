@@ -82,7 +82,7 @@ class SystemSetting extends Model
         }
 
         try {
-            return Cache::remember(self::CACHE_KEY_JUDGE0, 3600, function () use ($definitions, $defaults): array {
+            $resolved = Cache::remember(self::CACHE_KEY_JUDGE0, 3600, function () use ($definitions, $defaults): array {
                 $rows = self::whereIn('key', array_keys($definitions))->get()->keyBy('key');
                 $resolved = $defaults;
 
@@ -95,8 +95,43 @@ class SystemSetting extends Model
                 return $resolved;
             });
         } catch (Throwable) {
-            return $defaults;
+            $resolved = $defaults;
         }
+
+        $resolved['judge0_api_url'] = self::resolveJudge0ApiUrl(
+            isset($resolved['judge0_api_url']) ? (string) $resolved['judge0_api_url'] : null,
+            (string) config('services.judge0.url', 'http://localhost:2358')
+        );
+
+        return $resolved;
+    }
+
+    /**
+     * Tránh để URL loopback (localhost/127.0.0.1/::1) lưu trong DB dùng chung
+     * ghi đè lên URL mạng nội bộ Docker (vd: http://judge0-server:2358).
+     */
+    private static function resolveJudge0ApiUrl(?string $configuredUrl, string $envDefaultUrl): string
+    {
+        $configured = trim((string) ($configuredUrl ?? ''));
+        $envDefault = trim($envDefaultUrl);
+
+        if ($configured === '') {
+            return $envDefault;
+        }
+
+        $loopbackHosts = ['localhost', '127.0.0.1', '::1'];
+        $configuredHost = strtolower((string) parse_url($configured, PHP_URL_HOST));
+        $envDefaultHost = strtolower((string) parse_url($envDefault, PHP_URL_HOST));
+
+        if (
+            in_array($configuredHost, $loopbackHosts, true)
+            && $envDefaultHost !== ''
+            && !in_array($envDefaultHost, $loopbackHosts, true)
+        ) {
+            return $envDefault;
+        }
+
+        return $configured;
     }
 
     /**

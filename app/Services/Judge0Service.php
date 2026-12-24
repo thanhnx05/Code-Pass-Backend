@@ -14,6 +14,22 @@ use Throwable;
 
 class Judge0Service
 {
+    /**
+     * Ngưỡng bộ nhớ ảo tối thiểu (RLIMIT_AS, đơn vị KB) khi chạy chế độ
+     * enable_per_process_and_thread_memory_limit trên WSL2/cgroup v2.
+     *
+     * @var array<int, int>
+     */
+    private const PER_PROCESS_MIN_MEMORY_KB = [
+        51 => 4096000, // C# (Mono)
+        60 => 2048000, // Go
+        62 => 4096000, // Java (OpenJDK 13)
+        63 => 2048000, // JavaScript (Node.js)
+        74 => 2048000, // TypeScript
+        78 => 4096000, // Kotlin
+        81 => 4096000, // Scala
+    ];
+
     protected string $baseUrl;
     protected ?string $apiKey;
 
@@ -323,6 +339,11 @@ class Judge0Service
 
         $cpuLimit = ($assignment->time_limit ?: $defaultTimeMs) / 1000;
         $memoryLimit = $assignment->memory_limit ?: $defaultMemoryKb;
+        $languageId = (int) $submission->language_id;
+
+        if ($enablePerProcess && isset(self::PER_PROCESS_MIN_MEMORY_KB[$languageId])) {
+            $memoryLimit = max($memoryLimit, self::PER_PROCESS_MIN_MEMORY_KB[$languageId]);
+        }
 
         $batchPayload = [];
         foreach ($testCases as $tc) {

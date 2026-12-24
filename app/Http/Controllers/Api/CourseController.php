@@ -153,6 +153,19 @@ class CourseController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        $course = $invitation->course;
+        if (!$course) {
+            return response()->json([
+                'message' => 'Khóa học gắn với mã mời không còn tồn tại.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ($course->status === 'archived') {
+            return response()->json([
+                'message' => 'Khóa học này đã được lưu trữ, không thể tham gia bằng mã mời.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         $user = $request->user();
 
         if ($user->enrolledCourses()->where('course_id', $invitation->course_id)->exists()) {
@@ -175,6 +188,12 @@ class CourseController extends Controller
      */
     public function generateInvitation(GenerateInvitationRequest $request, Course $course): JsonResponse
     {
+        if ($course->status === 'archived') {
+            return response()->json([
+                'message' => 'Khóa học này đã được lưu trữ, không thể tạo mã mời mới.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         $validated = $request->validated();
 
         $invitation = CourseInvitation::create([

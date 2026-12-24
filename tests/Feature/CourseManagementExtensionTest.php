@@ -6,6 +6,8 @@ use App\Models\Assignment;
 use App\Models\Course;
 use App\Models\CourseInvitation;
 use App\Models\Role;
+use App\Models\Submission;
+use App\Models\TestCase as AssignmentTestCase;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -280,5 +282,100 @@ class CourseManagementExtensionTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.id', $this->courseB->id);
+    }
+
+    public function test_archived_course_is_read_only_for_join_invitations_and_student_submissions(): void
+    {
+        $archivedInvitation = CourseInvitation::create([
+            'course_id' => $this->courseA->id,
+            'code' => 'ARCHIVED1',
+            'max_uses' => 5,
+            'uses_count' => 0,
+            'expires_at' => now()->addDays(7),
+            'is_active' => true,
+        ]);
+
+        AssignmentTestCase::create([
+            'assignment_id' => $this->assignmentA->id,
+            'input' => "1 2\n",
+            'expected_output' => "3\n",
+            'score' => 100,
+            'is_sample' => true,
+            'order' => 1,
+        ]);
+
+        $existingSubmission = Submission::create([
+            'user_id' => $this->student1->id,
+            'assignment_id' => $this->assignmentA->id,
+            'source_code' => 'print(3)',
+            'language_id' => 71,
+            'total_score' => 100,
+            'passed_count' => 1,
+            'total_count' => 1,
+            'overall_status' => 'accepted',
+            'submitted_at' => now(),
+        ]);
+
+        $this->courseA->update(['status' => 'archived']);
+
+        // Giảng viên không thể tạo mã mời mới cho khóa học đã lưu trữ
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson("/api/courses/{$this->courseA->id}/invitations", ['max_uses' => 10])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học này đã được lưu trữ, không thể tạo mã mời mới.');
+
+        // Sinh viên chưa ghi danh không thể tham gia lớp đã lưu trữ bằng mã mời cũ
+        $this->actingAs($this->student2, 'sanctum')
+            ->postJson('/api/courses/join', ['code' => 'ARCHIVED1'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học này đã được lưu trữ, không thể tham gia bằng mã mời.');
+
+        $this->assertFalse($this->courseA->fresh()->students()->where('users.id', $this->student2->id)->exists());
+        $this->assertSame(0, $archivedInvitation->fresh()->uses_count);
+
+        // Sinh viên không thể tham gia khóa học đã bị xóa mềm bằng mã mời cũ
+        CourseInvitation::create([
+            'course_id' => $this->courseB->id,
+            'code' => 'DELETED1',
+            'max_uses' => 5,
+            'uses_count' => 0,
+            'expires_at' => now()->addDays(7),
+            'is_active' => true,
+        ]);
+        $this->courseB->delete();
+
+        $this->actingAs($this->student2, 'sanctum')
+            ->postJson('/api/courses/join', ['code' => 'DELETED1'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học gắn với mã mời không còn tồn tại.');
+
+        // Sinh viên đã ghi danh không thể nộp bài mới trong khóa học đã lưu trữ
+        $this->actingAs($this->student1, 'sanctum')
+            ->postJson("/api/assignments/{$this->assignmentA->id}/submit", [
+                'source_code' => 'print(3)',
+                'language_id' => 71,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học này đã được lưu trữ, không thể nộp bài mới.');
+
+        // Các quyền chỉ đọc (read-only) vẫn hoạt động bình thường
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', 'archived');
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/assignments/{$this->assignmentA->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->assignmentA->id);
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/leaderboard")
+            ->assertStatus(200);
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson('/api/submissions')
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.id', $existingSubmission->id);
     }
 }

@@ -92,6 +92,12 @@ class SubmissionController extends Controller
     {
         $user = $request->user();
 
+        if ($user->isStudent() && $assignment->course?->status === 'archived') {
+            return response()->json([
+                'message' => 'Khóa học này đã được lưu trữ, không thể nộp bài mới.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         if ($user->isStudent() && !$assignment->isOpen()) {
             return response()->json([
                 'message' => 'Bài tập này hiện không mở để nộp bài hoặc đã hết hạn deadline.',

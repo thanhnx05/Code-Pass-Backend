@@ -6,6 +6,8 @@ use App\Models\Assignment;
 use App\Models\Course;
 use App\Models\CourseInvitation;
 use App\Models\Role;
+use App\Models\Submission;
+use App\Models\TestCase as AssignmentTestCase;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -280,5 +282,260 @@ class CourseManagementExtensionTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.id', $this->courseB->id);
+    }
+
+    public function test_archived_course_is_read_only_for_join_invitations_and_student_submissions(): void
+    {
+        $archivedInvitation = CourseInvitation::create([
+            'course_id' => $this->courseA->id,
+            'code' => 'ARCHIVED1',
+            'max_uses' => 5,
+            'uses_count' => 0,
+            'expires_at' => now()->addDays(7),
+            'is_active' => true,
+        ]);
+
+        AssignmentTestCase::create([
+            'assignment_id' => $this->assignmentA->id,
+            'input' => "1 2\n",
+            'expected_output' => "3\n",
+            'score' => 100,
+            'is_sample' => true,
+            'order' => 1,
+        ]);
+
+        $existingSubmission = Submission::create([
+            'user_id' => $this->student1->id,
+            'assignment_id' => $this->assignmentA->id,
+            'source_code' => 'print(3)',
+            'language_id' => 71,
+            'total_score' => 100,
+            'passed_count' => 1,
+            'total_count' => 1,
+            'overall_status' => 'accepted',
+            'submitted_at' => now(),
+        ]);
+
+        $this->courseA->update(['status' => 'archived']);
+
+        // Giảng viên không thể tạo mã mời mới cho khóa học đã lưu trữ
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson("/api/courses/{$this->courseA->id}/invitations", ['max_uses' => 10])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học này đã được lưu trữ, không thể tạo mã mời mới.');
+
+        // Sinh viên chưa ghi danh không thể tham gia lớp đã lưu trữ bằng mã mời cũ
+        $this->actingAs($this->student2, 'sanctum')
+            ->postJson('/api/courses/join', ['code' => 'ARCHIVED1'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học này đã được lưu trữ, không thể tham gia bằng mã mời.');
+
+        $this->assertFalse($this->courseA->fresh()->students()->where('users.id', $this->student2->id)->exists());
+        $this->assertSame(0, $archivedInvitation->fresh()->uses_count);
+
+        // Sinh viên không thể tham gia khóa học đã bị xóa mềm bằng mã mời cũ
+        CourseInvitation::create([
+            'course_id' => $this->courseB->id,
+            'code' => 'DELETED1',
+            'max_uses' => 5,
+            'uses_count' => 0,
+            'expires_at' => now()->addDays(7),
+            'is_active' => true,
+        ]);
+        $this->courseB->delete();
+
+        $this->actingAs($this->student2, 'sanctum')
+            ->postJson('/api/courses/join', ['code' => 'DELETED1'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học gắn với mã mời không còn tồn tại.');
+
+        // Sinh viên đã ghi danh không thể nộp bài mới trong khóa học đã lưu trữ
+        $this->actingAs($this->student1, 'sanctum')
+            ->postJson("/api/assignments/{$this->assignmentA->id}/submit", [
+                'source_code' => 'print(3)',
+                'language_id' => 71,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Khóa học này đã được lưu trữ, không thể nộp bài mới.');
+
+        // Các quyền chỉ đọc (read-only) vẫn hoạt động bình thường
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', 'archived');
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/assignments/{$this->assignmentA->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->assignmentA->id);
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson("/api/courses/{$this->courseA->id}/leaderboard")
+            ->assertStatus(200);
+
+        $this->actingAs($this->student1, 'sanctum')
+            ->getJson('/api/submissions')
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.id', $existingSubmission->id);
+    }
+
+    public function test_admin_can_assign_and_reassign_course_lecturer_while_lecturer_cannot_spoof_owner(): void
+    {
+        $lockedLecturer = User::create([
+            'role_id' => $this->lecturerA->role_id,
+            'name' => 'Giảng viên Khóa',
+            'email' => 'locked.lec@codepass.vn',
+            'password' => Hash::make('123456'),
+            'is_active' => false,
+            'locked_at' => now(),
+        ]);
+
+        // 1. Admin tạo lớp thiếu hoặc truyền null lecturer_id -> 422
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Cấu trúc dữ liệu',
+                'code' => 'CS201',
+                'semester' => '2026-2',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.lecturer_id.0', 'Vui lòng chọn giảng viên phụ trách khóa học.');
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Cấu trúc dữ liệu',
+                'code' => 'CS201',
+                'semester' => '2026-2',
+                'lecturer_id' => null,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.lecturer_id.0', 'Vui lòng chọn giảng viên phụ trách khóa học.');
+
+        // 2. Admin gán student, admin, hoặc giảng viên bị khóa -> 422
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Cấu trúc dữ liệu',
+                'code' => 'CS201',
+                'semester' => '2026-2',
+                'lecturer_id' => $this->student1->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.lecturer_id.0', 'Người được phân công phụ trách khóa học phải có vai trò Giảng viên.');
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Cấu trúc dữ liệu',
+                'code' => 'CS201',
+                'semester' => '2026-2',
+                'lecturer_id' => $this->admin->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.lecturer_id.0', 'Người được phân công phụ trách khóa học phải có vai trò Giảng viên.');
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Cấu trúc dữ liệu',
+                'code' => 'CS201',
+                'semester' => '2026-2',
+                'lecturer_id' => $lockedLecturer->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.lecturer_id.0', 'Không thể phân công khóa học cho tài khoản giảng viên đang bị khóa.');
+
+        // 3. Admin tạo lớp gán lecturerA -> 201, lecturerA thấy và sửa được
+        $createRes = $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Cấu trúc dữ liệu',
+                'code' => 'cs201',
+                'semester' => '2026-2',
+                'lecturer_id' => $this->lecturerA->id,
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.code', 'CS201')
+            ->assertJsonPath('data.user_id', $this->lecturerA->id)
+            ->assertJsonPath('data.lecturer.id', $this->lecturerA->id);
+
+        $assignedCourseId = $createRes->json('data.id');
+
+        $lecAList = $this->actingAs($this->lecturerA, 'sanctum')
+            ->getJson('/api/courses?q=CS201')
+            ->assertStatus(200);
+        $this->assertContains($assignedCourseId, collect($lecAList->json('data'))->pluck('id')->all());
+
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->putJson("/api/courses/{$assignedCourseId}", [
+                'description' => 'GV A cập nhật đề cương',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.user_id', $this->lecturerA->id);
+
+        // 4. Admin PUT không gửi lecturer_id -> giữ nguyên lecturerA
+        $this->actingAs($this->admin, 'sanctum')
+            ->putJson("/api/courses/{$assignedCourseId}", [
+                'name' => 'Cấu trúc dữ liệu & Giải thuật',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.name', 'Cấu trúc dữ liệu & Giải thuật')
+            ->assertJsonPath('data.user_id', $this->lecturerA->id)
+            ->assertJsonPath('data.lecturer.id', $this->lecturerA->id);
+
+        // 5. Admin PUT chuyển giao sang lecturerB -> 200 (lecturerB sửa được 200, lecturerA sửa bị 403)
+        $this->actingAs($this->admin, 'sanctum')
+            ->putJson("/api/courses/{$assignedCourseId}", [
+                'lecturer_id' => $this->lecturerB->id,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.user_id', $this->lecturerB->id)
+            ->assertJsonPath('data.lecturer.id', $this->lecturerB->id);
+
+        $this->actingAs($this->lecturerB, 'sanctum')
+            ->putJson("/api/courses/{$assignedCourseId}", [
+                'description' => 'GV B tiếp nhận lớp',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.description', 'GV B tiếp nhận lớp');
+
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->putJson("/api/courses/{$assignedCourseId}", [
+                'description' => 'GV A cố sửa sau khi chuyển giao',
+            ])
+            ->assertStatus(403);
+
+        // 6. Giảng viên tự tạo lớp không cần lecturer_id -> 201 thuộc về mình
+        $ownRes = $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Lập trình hướng đối tượng',
+                'code' => 'OOP101',
+                'semester' => '2026-2',
+            ]);
+
+        $ownRes->assertStatus(201)
+            ->assertJsonPath('data.user_id', $this->lecturerA->id)
+            ->assertJsonPath('data.lecturer.id', $this->lecturerA->id);
+
+        // 7 & 8. Giảng viên cố gửi lecturer_id người khác khi POST / PUT -> bị bỏ qua, không giả mạo được chủ sở hữu
+        $spoofPostRes = $this->actingAs($this->lecturerA, 'sanctum')
+            ->postJson('/api/courses', [
+                'name' => 'Mạng máy tính',
+                'code' => 'NET202',
+                'semester' => '2026-2',
+                'lecturer_id' => $this->lecturerB->id,
+            ]);
+
+        $spoofPostRes->assertStatus(201)
+            ->assertJsonPath('data.user_id', $this->lecturerA->id)
+            ->assertJsonPath('data.lecturer.id', $this->lecturerA->id);
+
+        $spoofCourseId = $spoofPostRes->json('data.id');
+
+        $this->actingAs($this->lecturerA, 'sanctum')
+            ->putJson("/api/courses/{$spoofCourseId}", [
+                'name' => 'Mạng máy tính Nâng cao',
+                'lecturer_id' => $this->lecturerB->id,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.name', 'Mạng máy tính Nâng cao')
+            ->assertJsonPath('data.user_id', $this->lecturerA->id)
+            ->assertJsonPath('data.lecturer.id', $this->lecturerA->id);
     }
 }

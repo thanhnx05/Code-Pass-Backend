@@ -89,9 +89,14 @@ class CourseController extends Controller
     public function store(StoreCourseRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $user = $request->user();
+
+        $ownerId = ($user->isAdmin() && !empty($validated['lecturer_id']))
+            ? (int) $validated['lecturer_id']
+            : $user->id;
 
         $course = Course::create([
-            'user_id' => $request->user()->id,
+            'user_id' => $ownerId,
             'name' => $validated['name'],
             'code' => strtoupper($validated['code']),
             'description' => $validated['description'] ?? null,
@@ -101,7 +106,7 @@ class CourseController extends Controller
 
         return response()->json([
             'message' => 'Tạo khóa học thành công.',
-            'data' => new CourseResource($course),
+            'data' => new CourseResource($course->load('lecturer')),
         ], Response::HTTP_CREATED);
     }
 
@@ -116,11 +121,17 @@ class CourseController extends Controller
             $validated['code'] = strtoupper($validated['code']);
         }
 
+        if ($request->user()->isAdmin() && !empty($validated['lecturer_id'])) {
+            $validated['user_id'] = (int) $validated['lecturer_id'];
+        }
+
+        unset($validated['lecturer_id']);
+
         $course->update($validated);
 
         return response()->json([
             'message' => 'Cập nhật khóa học thành công.',
-            'data' => new CourseResource($course->fresh()),
+            'data' => new CourseResource($course->fresh('lecturer')),
         ]);
     }
 
